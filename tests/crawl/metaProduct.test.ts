@@ -62,3 +62,14 @@ describe('Upgates a gzip sitemapy', () => {
     expect(decodeBody(new TextEncoder().encode(xml))).toBe(xml);
   });
 });
+
+describe('isForeignLanguageUrl', () => {
+  it('vyřadí /en/ kopie, nechá české a bez prefixu', async () => {
+    const { isForeignLanguageUrl } = await import('../../src/lib/crawl/productUrl');
+    expect(isForeignLanguageUrl('https://www.partdeck.cz/en/p/engine-cover-clutch-cz-501-502')).toBe(true);
+    expect(isForeignLanguageUrl('https://www.partdeck.cz/p/bowden-zadni-brzda-babetta-207')).toBe(false);
+    expect(isForeignLanguageUrl('https://www.4jawa.com/cz/produkt/1/x')).toBe(false);
+    expect(isForeignLanguageUrl('https://www.4jawa.com/1362/tabliczka')).toBe(false);
+    expect(isForeignLanguageUrl('https://www.mototechnik.cz/engine-parts/')).toBe(false);
+  });
+});

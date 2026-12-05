@@ -7,7 +7,7 @@ import { extractProductEvidence } from './productEvidence';
 import type { MicrodataProduct } from './microdata';
 import { RequestBudget, type Budget } from './requestBudget';
 import { detectPlatform } from './platform';
-import { isLikelyProductUrl } from './productUrl';
+import { isForeignLanguageUrl, isLikelyProductUrl } from './productUrl';
 import { shuffle } from '../util/shuffle';
 
 /**
@@ -100,12 +100,13 @@ export async function* crawlShop(
     candidateUrls.push(...(await fetchSitemapUrls(sitemapUrl, budget)));
   }
 
-  const productLikeUrls = shuffle(
-    candidateUrls.filter((url) => isLikelyProductUrl(url, platform)),
-  );
+  // Cizojazyčné kopie (/en/p/...) jen tehdy, když web jinou verzi nemá (4JAWA je polsky bez prefixu).
+  const localUrls = candidateUrls.filter((url) => !isForeignLanguageUrl(url));
+  const pool = localUrls.length > 0 ? localUrls : candidateUrls;
+  const productLikeUrls = shuffle(pool.filter((url) => isLikelyProductUrl(url, platform)));
   // Když filtr nic nenašel (neznámá platforma / netypický sitemap), zkus
   // aspoň náhodný vzorek z celé sitemapy - lepší slabý pokus než žádný.
-  const productUrls = productLikeUrls.length > 0 ? productLikeUrls : shuffle(candidateUrls);
+  const productUrls = productLikeUrls.length > 0 ? productLikeUrls : shuffle(pool);
 
   for (const productUrl of productUrls) {
     if (budget.exhausted) {

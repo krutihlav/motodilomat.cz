@@ -72,3 +72,18 @@ export const PLATFORM_FEED_PATHS: Partial<Record<Platform, string[]>> = {
 export function platformFeedPaths(platform: Platform): string[] {
   return PLATFORM_FEED_PATHS[platform] ?? [];
 }
+
+/** Jazykové prefixy cizojazyčných verzí webu (/en/p/..., /de/...). Česká verze (/cz, /cs) zůstává. */
+const FOREIGN_LANGUAGE_PREFIX = /^\/(en|de|pl|sk|hu|fr|it|es|ru|uk|nl|at)(\/|$)/i;
+
+/**
+ * Cizojazyčná kopie stránky (Partdeck má v sitemapě /p/<slug> i /en/p/<slug>
+ * s anglickým názvem a jinou cenou). Takové URL importovat nechceme.
+ */
+export function isForeignLanguageUrl(url: string): boolean {
+  try {
+    return FOREIGN_LANGUAGE_PREFIX.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
