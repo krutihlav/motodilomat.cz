@@ -251,3 +251,29 @@ Stránky: `/`, `/hledat`, `/model/[slug]`, `/dil/[slug]`, `/pro-eshopy`; bez
 
 **Dočasné:** kategorie na stránce modelu podle klíčových slov v názvu
 (`catalog_category`, migrace 025b). Nahradí je kategorie kanonických dílů.
+
+## 2026-12-05 – Příprava spuštění a nové e-shopy
+
+- **Veřejnost řídí jen `shops.public_listing`** (migrace `029`). Per-řádkové
+  `is_public` u `shop_products` i `parts` nic nenastavovalo, nové produkty by po
+  spuštění zůstaly skryté. Anon vidí nabídku shopu s `public_listing`, která není
+  `ignored`; díl je veřejný, když má aspoň jednu takovou nabídku. Sloupce
+  `is_public` zůstávají, nepoužívají se.
+- **Katalog ukazuje jen nabídky viděné za 7 dní** (`catalog_offers`, migrace `029`) –
+  stažený produkt nesmí viset se starou cenou.
+- **Birdgarage na crawl** (migrace `030`): `/google.xml` vrací GitHub Actions 403.
+  Import páruje crawlované položky na existující řádky podle URL
+  (`normalizeProductUrl`), takže se zachová `shop_item_id` i `part_id`.
+- **Nové shopy** Partdeck (Upgates), Mototechnik (Shoptet), 4JAWA (polsky, EUR) –
+  migrace `031` (`internal_sync`). Crawler: gzip sitemapy, detekce Upgates
+  (`/p/<slug>`), cena z meta tagů (`product:price:amount`) jako poslední zdroj,
+  přeskakuje `/en/` kopie. Ceny v cizí měně se při importu převádějí na Kč denním
+  kurzem ČNB (`src/lib/feed/currency.ts`), původní cena zůstává v `raw`; bez kurzu
+  se položka nezapíše.
+- **Shlukování** běží v neděli v nočním workflow (`write-parts.ts --write`, jen
+  shluky A). Dry-run 2026-12-05: 2 599 dílů (201 nových), 7 385 nabídek – zbylé
+  nabídky jsou hlavně kusy bez protějšku v jiném shopu; další růst srovnání jde
+  přes ruční frontu `/interni/parovani`.
+- Sitemap a robots generuje Next (`src/app/sitemap.ts`, `robots.ts`); preview
+  má `Disallow: /`. Denní `import-crawl.yml` cron vypnut (žádný shop nemá
+  `crawl_enabled`).
