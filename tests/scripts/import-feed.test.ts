@@ -411,3 +411,77 @@ describe('runImport - refresh known URLs', () => {
     ).rejects.toThrow(/jen pro crawlované shopy/);
   });
 });
+
+describe('runImport - přechod z feedu na crawl a cizí měna', () => {
+  const crawlShopRow: FakeShop = {
+    id: 'birdgarage',
+    sourceType: 'crawl',
+    feedUrl: null,
+    feedFormat: 'google',
+    feedPermission: false,
+    baseUrl: 'https://www.birdgarage.cz',
+    crawlEnabled: false,
+  };
+
+  it('crawlovaný produkt se stejnou URL jako řádek z feedu přepíše ten řádek, ne nový', async () => {
+    const upserted: string[] = [];
+    const repository: ImportRepository = {
+      getShop: async () => crawlShopRow as never,
+      getExistingProducts: async () =>
+        new Map([
+          ['FEED-123', { id: 'row-1', price: 49, url: 'https://www.birdgarage.cz/kalisek-spojky-jawa-50-pionyr/' }],
+        ]),
+      upsertProducts: async (_shopId, items) => {
+        upserted.push(...items.map((item) => item.itemId));
+        return new Map(items.map((item) => [item.itemId, `id-${item.itemId}`]));
+      },
+      insertPriceHistory: async () => {},
+      markStaleOutOfStock: async () => 0,
+      getKnownProducts: async () => [],
+      ignorePendingProducts: async () => 0,
+    };
+    async function* crawl() {
+      yield {
+        itemId: 'https://birdgarage.cz/kalisek-spojky-jawa-50-pionyr',
+        productName: 'Kalíšek spojky JAWA 50 Pionýr',
+        priceVat: 49,
+        url: 'https://birdgarage.cz/kalisek-spojky-jawa-50-pionyr',
+      };
+      yield {
+        itemId: 'https://www.birdgarage.cz/novy-dil-jawa-350/',
+        productName: 'Nový díl Jawa 350',
+        priceVat: 100,
+        url: 'https://www.birdgarage.cz/novy-dil-jawa-350/',
+      };
+    }
+
+    const summary = await runImport(crawlShopRow.id, repository, { crawlShop: crawl }, new Date(), {
+      enforceGate: false,
+    });
+
+    expect(upserted).toEqual(['FEED-123', 'https://www.birdgarage.cz/novy-dil-jawa-350/']);
+    expect(summary.newItems).toBe(1);
+  });
+
+  it('cenu v EUR převede na Kč kurzem z loadRates', async () => {
+    const { repository, upsertedItems } = makeSpyRepository(crawlShopRow);
+    async function* crawl() {
+      yield {
+        itemId: 'https://www.4jawa.com/produkt/1/x',
+        productName: 'Uszczelka pod głowicę Jawa 90',
+        priceVat: 10,
+        priceCurrency: 'EUR',
+        url: 'https://www.4jawa.com/produkt/1/x',
+      };
+    }
+    await runImport(
+      crawlShopRow.id,
+      repository,
+      { crawlShop: crawl, loadRates: async () => new Map([['CZK', 1], ['EUR', 24.3]]) },
+      new Date(),
+      { enforceGate: false },
+    );
+    expect(upsertedItems).toHaveLength(1);
+    expect((upsertedItems[0] as { priceVat: number }).priceVat).toBe(243);
+  });
+});

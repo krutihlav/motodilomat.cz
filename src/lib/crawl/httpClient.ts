@@ -1,5 +1,7 @@
 export const CRAWL_USER_AGENT = 'MotodilomatBot/0.1 (+mailto:adas.kment@gmail.com)';
 
+import { decodeBody } from './decodeBody';
+
 const MIN_INTERVAL_MS = 3_000;
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_RETRIES = 2;
@@ -97,7 +99,7 @@ export async function fetchWithDiagnostics(
         continue;
       }
 
-      const text = await response.text();
+      const text = decodeBody(new Uint8Array(await response.arrayBuffer()));
       return { ok: true, status: response.status, text, headers: response.headers };
     } catch (err) {
       lastError = err;

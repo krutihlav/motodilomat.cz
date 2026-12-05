@@ -3,9 +3,9 @@ name: Import crawlovaných e-shopů
 # Crawl zdroje (source_type='crawl') běží 1x denně, feedy zůstávají v
 # import-feeds.yml (3x denně). Crawl je pomalý (rate limit 1 req/3 s/doménu),
 # proto samostatný workflow a vlastní timeout.
+# Denní cron vypnut 2026-12-05: crawl_enabled nemá žádný shop, běh byl prázdný.
+# Ceny všech shopů obnovuje import-internal-nightly.yml.
 on:
-  schedule:
-    - cron: '0 3 * * *'
   workflow_dispatch:
     inputs:
       max_requests:

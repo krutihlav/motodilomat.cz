@@ -18,4 +18,8 @@ export type FeedItem = {
   inStock?: boolean;
   /** g:item_group_id (Google Merchant) - spojuje varianty (velikost/barva/...) jednoho produktu. */
   itemGroupId?: string;
+  /** Jen u položek převedených z cizí měny (src/lib/feed/currency.ts) - původní cena, měna a kurz. */
+  originalPrice?: number;
+  originalCurrency?: string;
+  czkRate?: number;
 };

@@ -6,6 +6,7 @@ import { createServiceRoleClient } from '../src/lib/supabase/server';
 import { parseHeurekaFeed } from '../src/lib/feed/parseHeurekaFeed';
 import { parseGoogleFeed } from '../src/lib/feed/parseGoogleFeed';
 import { isRelevantItem } from '../src/lib/feed/relevanceFilter';
+import { convertItemsToCzk, type CzkRates } from '../src/lib/feed/currency';
 import {
   assessItem,
   autoIgnoreReason,
@@ -98,7 +99,22 @@ type Shop = {
 type ExistingProduct = {
   id: string;
   price: number;
+  /** URL produktu - pro spárování crawlu (itemId = URL) s řádky z feedu (itemId = g:id). */
+  url?: string | null;
 };
+
+/** URL bez protokolu, www, query a koncového lomítka - pro porovnání stejného produktu. */
+export function normalizeProductUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    const path = decodeURIComponent(parsed.pathname).replace(/\/+$/, '').toLowerCase();
+    return `${host}${path}`;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Tenká vrstva nad DB přístupem, ať jde import logika testovat i bez
@@ -153,7 +169,7 @@ export class SupabaseImportRepository implements ImportRepository {
   async getExistingProducts(shopId: string): Promise<Map<string, ExistingProduct>> {
     const { data, error } = await this.client
       .from('shop_products')
-      .select('id, shop_item_id, price')
+      .select('id, shop_item_id, price, url')
       .eq('shop_id', shopId);
 
     if (error) {
@@ -164,7 +180,7 @@ export class SupabaseImportRepository implements ImportRepository {
 
     const map = new Map<string, ExistingProduct>();
     for (const row of data ?? []) {
-      map.set(row.shop_item_id, { id: row.id, price: row.price });
+      map.set(row.shop_item_id, { id: row.id, price: row.price, url: row.url });
     }
     return map;
   }
@@ -315,7 +331,19 @@ export type RunImportDependencies = {
     known: KnownUrl[],
     maxRequests?: number,
   ) => AsyncGenerator<RefreshOutcome>;
+  /** Kurzy pro převod cizí měny na Kč (výchozí: denní kurz ČNB). */
+  loadRates?: () => Promise<CzkRates | null>;
 };
+
+function withCzkPrices(items: AsyncIterable<FeedItem>, deps: RunImportDependencies): AsyncGenerator<FeedItem> {
+  let dropped = 0;
+  return convertItemsToCzk(items, deps.loadRates, (item) => {
+    dropped += 1;
+    if (dropped <= 3) {
+      console.warn(`Položka v měně "${item.priceCurrency}" bez kurzu - přeskočeno: ${item.url}`);
+    }
+  });
+}
 
 function assertCrawlable(shop: Shop, enforceGate: boolean): string {
   if (enforceGate && (!shop.crawlEnabled || !shop.baseUrl)) {
@@ -483,11 +511,22 @@ export async function runImport(
   const refresh = options.refreshKnownUrls
     ? await startRefresh(shop, repository, deps, options)
     : null;
-  const items = refresh
-    ? refresh.items
-    : resolveItemSource(shop, deps, options.enforceGate ?? true, options.maxRequests);
+  const items = withCzkPrices(
+    refresh
+      ? refresh.items
+      : resolveItemSource(shop, deps, options.enforceGate ?? true, options.maxRequests),
+    deps,
+  );
 
   const existing = await repository.getExistingProducts(shopId);
+  // Stejný produkt může mít z feedu jiné shop_item_id než z crawlu (URL) - při
+  // přechodu shopu z feedu na crawl by jinak vznikl duplicitní řádek a starý by
+  // přišel o part_id. Nové položky se proto nejdřív hledají podle URL.
+  const itemIdByUrl = new Map<string, string>();
+  for (const [itemId, product] of existing) {
+    const key = normalizeProductUrl(product.url);
+    if (key && !itemIdByUrl.has(key)) itemIdByUrl.set(key, itemId);
+  }
 
   const summary: ImportSummary = {
     shopId,
@@ -560,8 +599,16 @@ export async function runImport(
     batch = [];
   };
 
-  for await (const item of items) {
+  for await (const sourceItem of items) {
     summary.totalInFeed += 1;
+
+    let item = sourceItem;
+    if (!existing.has(item.itemId)) {
+      const knownItemId = itemIdByUrl.get(normalizeProductUrl(item.url) ?? '');
+      if (knownItemId) {
+        item = { ...item, itemId: knownItemId };
+      }
+    }
 
     if (!isRelevantItem(item)) {
       continue;
@@ -640,7 +687,7 @@ export async function runDryRun(
     throw new Error(`Shop "${shopId}" v Supabase neexistuje.`);
   }
 
-  const items = resolveItemSource(shop, deps, false);
+  const items = withCzkPrices(resolveItemSource(shop, deps, false), deps);
   const source = shop.sourceType === 'crawl' ? 'crawl' : `feed (${shop.feedFormat})`;
 
   const summary: DryRunSummary = {

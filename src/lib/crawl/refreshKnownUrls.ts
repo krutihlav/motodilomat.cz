@@ -87,7 +87,7 @@ export async function* refreshKnownUrls(
 
     const evidence = extractProductEvidence(response.text, url);
     let item: FeedItem | null = null;
-    if (evidence?.kind === 'jsonld') {
+    if (evidence?.kind === 'jsonld' || evidence?.kind === 'meta') {
       item = toFeedItem(evidence.product);
     } else if (evidence?.kind === 'microdata') {
       const product = microdataToCrawledProduct(evidence.product, url);

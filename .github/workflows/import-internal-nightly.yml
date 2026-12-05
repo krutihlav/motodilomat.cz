@@ -113,3 +113,15 @@ jobs:
       - run: npm ci
       - name: Vazby produkt-model pro nové a změněné položky
         run: npx tsx scripts/write-product-models.ts --write
+      # V neděli (po průchodu sitemapami) přeshlukuje nabídky na díly, aby nové
+      # produkty dostaly srovnání cen. Jen shluky A (jisté), skript je idempotentní,
+      # existující díly drží slug. Schváleno Adamem 2026-12-05 (PR launch-prep).
+      - name: Shlukování nabídek na díly (neděle)
+        if: ${{ inputs.discover || github.event_name == 'schedule' }}
+        run: |
+          if [ "${{ inputs.discover }}" = "true" ] || [ "$(date -u +%u)" = "7" ]; then
+            set -o pipefail
+            npx tsx scripts/write-parts.ts --write 2>&1 | tail -n 40
+          else
+            echo "Shlukování jen v neděli nebo s discover=true."
+          fi
