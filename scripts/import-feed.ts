@@ -99,7 +99,22 @@ type Shop = {
 type ExistingProduct = {
   id: string;
   price: number;
+  /** URL produktu - pro spárování crawlu (itemId = URL) s řádky z feedu (itemId = g:id). */
+  url?: string | null;
 };
+
+/** URL bez protokolu, www, query a koncového lomítka - pro porovnání stejného produktu. */
+export function normalizeProductUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    const path = decodeURIComponent(parsed.pathname).replace(/\/+$/, '').toLowerCase();
+    return `${host}${path}`;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Tenká vrstva nad DB přístupem, ať jde import logika testovat i bez
@@ -154,7 +169,7 @@ export class SupabaseImportRepository implements ImportRepository {
   async getExistingProducts(shopId: string): Promise<Map<string, ExistingProduct>> {
     const { data, error } = await this.client
       .from('shop_products')
-      .select('id, shop_item_id, price')
+      .select('id, shop_item_id, price, url')
       .eq('shop_id', shopId);
 
     if (error) {
@@ -165,7 +180,7 @@ export class SupabaseImportRepository implements ImportRepository {
 
     const map = new Map<string, ExistingProduct>();
     for (const row of data ?? []) {
-      map.set(row.shop_item_id, { id: row.id, price: row.price });
+      map.set(row.shop_item_id, { id: row.id, price: row.price, url: row.url });
     }
     return map;
   }
@@ -504,6 +519,14 @@ export async function runImport(
   );
 
   const existing = await repository.getExistingProducts(shopId);
+  // Stejný produkt může mít z feedu jiné shop_item_id než z crawlu (URL) - při
+  // přechodu shopu z feedu na crawl by jinak vznikl duplicitní řádek a starý by
+  // přišel o part_id. Nové položky se proto nejdřív hledají podle URL.
+  const itemIdByUrl = new Map<string, string>();
+  for (const [itemId, product] of existing) {
+    const key = normalizeProductUrl(product.url);
+    if (key && !itemIdByUrl.has(key)) itemIdByUrl.set(key, itemId);
+  }
 
   const summary: ImportSummary = {
     shopId,
@@ -576,8 +599,16 @@ export async function runImport(
     batch = [];
   };
 
-  for await (const item of items) {
+  for await (const sourceItem of items) {
     summary.totalInFeed += 1;
+
+    let item = sourceItem;
+    if (!existing.has(item.itemId)) {
+      const knownItemId = itemIdByUrl.get(normalizeProductUrl(item.url) ?? '');
+      if (knownItemId) {
+        item = { ...item, itemId: knownItemId };
+      }
+    }
 
     if (!isRelevantItem(item)) {
       continue;
