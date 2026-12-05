@@ -225,3 +225,55 @@ import se nenasazuje“).
 **Nový e-shop:** vložit řádek do `shops` (`feed_url` + `feed_format`, nebo
 `base_url` se `source_type='crawl'`), ověřit `probe-shops.yml` a jednorázově
 `internal-import-verified-shops.yml` (s `shop_id`), pak `internal_sync = true`.
+
+## 2026-10-25 – Veřejný web bez předchozího souhlasu e-shopů
+
+**Rozhodnutí (Adam):** Ruší se pravidlo „před spuštěním veřejného webu je potřeba
+souhlas e-shopů“. Zobrazujeme veřejné údaje (název, cena, dostupnost, odkaz) a
+respektujeme opt-out.
+
+- Nový sloupec `shops.public_listing` (migrace `024`) = shop jde na veřejný web.
+  Rozhoduje Adam; `crawl_enabled` / `feed_permission` už na veřejnost vliv nemají.
+  RLS: anon čte `shop_products` jen při `is_public` + `public_listing`.
+- **Fotky** se nekopírují: `<img src={image_url}>` se načítá přímo ze serveru e-shopu
+  (bez Next image optimizeru), s popiskem „foto: {shop}“; při chybě ikona.
+  Popisy produktů nepřebíráme.
+- **Opt-out:** stránka `/pro-eshopy` (robots.txt pravidlo pro MotodilomatBot,
+  formulář → tabulka `contact_messages`, jen service role). Žádost o odstranění =
+  `public_listing = false` + `internal_sync` podle domluvy.
+- Jávárna (blokuje, data z 23. 9.) se nezobrazuje – nemá `internal_sync`.
+
+**Katalog na webu (PR katalog):** čtecí SQL funkce `catalog_*` (migrace `025`,
+`025b`, SECURITY INVOKER, platí RLS). Interní náhled: `SHOW_INTERNAL_PRODUCTS=true`
+a zároveň `VERCEL_ENV != production` → service role a shopy s `internal_sync`.
+Stránky: `/`, `/hledat`, `/model/[slug]`, `/dil/[slug]`, `/pro-eshopy`; bez
+`NEXT_PUBLIC_LAUNCHED` vrací katalog 404 a `/` ukazuje coming soon.
+
+**Dočasné:** kategorie na stránce modelu podle klíčových slov v názvu
+(`catalog_category`, migrace 025b). Nahradí je kategorie kanonických dílů.
+
+## 2026-12-05 – Příprava spuštění a nové e-shopy
+
+- **Veřejnost řídí jen `shops.public_listing`** (migrace `029`). Per-řádkové
+  `is_public` u `shop_products` i `parts` nic nenastavovalo, nové produkty by po
+  spuštění zůstaly skryté. Anon vidí nabídku shopu s `public_listing`, která není
+  `ignored`; díl je veřejný, když má aspoň jednu takovou nabídku. Sloupce
+  `is_public` zůstávají, nepoužívají se.
+- **Katalog ukazuje jen nabídky viděné za 7 dní** (`catalog_offers`, migrace `029`) –
+  stažený produkt nesmí viset se starou cenou.
+- **Birdgarage na crawl** (migrace `030`): `/google.xml` vrací GitHub Actions 403.
+  Import páruje crawlované položky na existující řádky podle URL
+  (`normalizeProductUrl`), takže se zachová `shop_item_id` i `part_id`.
+- **Nové shopy** Partdeck (Upgates), Mototechnik (Shoptet), 4JAWA (polsky, EUR) –
+  migrace `031` (`internal_sync`). Crawler: gzip sitemapy, detekce Upgates
+  (`/p/<slug>`), cena z meta tagů (`product:price:amount`) jako poslední zdroj,
+  přeskakuje `/en/` kopie. Ceny v cizí měně se při importu převádějí na Kč denním
+  kurzem ČNB (`src/lib/feed/currency.ts`), původní cena zůstává v `raw`; bez kurzu
+  se položka nezapíše.
+- **Shlukování** běží v neděli v nočním workflow (`write-parts.ts --write`, jen
+  shluky A). Dry-run 2026-12-05: 2 599 dílů (201 nových), 7 385 nabídek – zbylé
+  nabídky jsou hlavně kusy bez protějšku v jiném shopu; další růst srovnání jde
+  přes ruční frontu `/interni/parovani`.
+- Sitemap a robots generuje Next (`src/app/sitemap.ts`, `robots.ts`); preview
+  má `Disallow: /`. Denní `import-crawl.yml` cron vypnut (žádný shop nemá
+  `crawl_enabled`).
