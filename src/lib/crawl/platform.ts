@@ -26,6 +26,9 @@ const SIGNATURES: PlatformSignature[] = [
     platform: 'upgates',
     patterns: [
       /cdn\.upgates\.com/i,
+      /cdn-upgates\.com/i,
+      /Powered by Upgates/i,
+      /name="web_author"\s+content="UPgates/i,
       /data-upgates/i,
       /"generator"\s*content="Upgates/i,
       /window\.UPGATES/i,

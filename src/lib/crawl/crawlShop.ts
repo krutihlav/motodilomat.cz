@@ -131,7 +131,7 @@ export async function* crawlShop(
     }
 
     const evidence = extractProductEvidence(response.text, productUrl);
-    if (evidence?.kind === 'jsonld') {
+    if (evidence?.kind === 'jsonld' || evidence?.kind === 'meta') {
       yield toFeedItem(evidence.product);
     } else if (evidence?.kind === 'microdata') {
       const product = microdataToCrawledProduct(evidence.product, productUrl);

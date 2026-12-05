@@ -7,7 +7,8 @@ const PLATFORM_PRODUCT_PATTERNS: Partial<Record<Platform, RegExp>> = {
   opencart: /route=product\/product/i,
   prestashop: /-p-?\d+\.html|\/\d+-[a-z0-9-]+\.html/i,
   woocommerce: /\/(produkt|product)\//i,
-  upgates: /\/[a-z0-9-]+\/?$/i,
+  // Upgates má produkty pod /p/<slug> (Partdeck); kategorie jsou /<slug> bez prefixu.
+  upgates: /\/p\/[a-z0-9-]+\/?$/i,
   'eshop-rychle': /\/[a-z0-9-]+\/?$/i,
 };
 

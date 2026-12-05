@@ -6,6 +6,7 @@ import { createServiceRoleClient } from '../src/lib/supabase/server';
 import { parseHeurekaFeed } from '../src/lib/feed/parseHeurekaFeed';
 import { parseGoogleFeed } from '../src/lib/feed/parseGoogleFeed';
 import { isRelevantItem } from '../src/lib/feed/relevanceFilter';
+import { convertItemsToCzk, type CzkRates } from '../src/lib/feed/currency';
 import {
   assessItem,
   autoIgnoreReason,
@@ -315,7 +316,19 @@ export type RunImportDependencies = {
     known: KnownUrl[],
     maxRequests?: number,
   ) => AsyncGenerator<RefreshOutcome>;
+  /** Kurzy pro převod cizí měny na Kč (výchozí: denní kurz ČNB). */
+  loadRates?: () => Promise<CzkRates | null>;
 };
+
+function withCzkPrices(items: AsyncIterable<FeedItem>, deps: RunImportDependencies): AsyncGenerator<FeedItem> {
+  let dropped = 0;
+  return convertItemsToCzk(items, deps.loadRates, (item) => {
+    dropped += 1;
+    if (dropped <= 3) {
+      console.warn(`Položka v měně "${item.priceCurrency}" bez kurzu - přeskočeno: ${item.url}`);
+    }
+  });
+}
 
 function assertCrawlable(shop: Shop, enforceGate: boolean): string {
   if (enforceGate && (!shop.crawlEnabled || !shop.baseUrl)) {
@@ -483,9 +496,12 @@ export async function runImport(
   const refresh = options.refreshKnownUrls
     ? await startRefresh(shop, repository, deps, options)
     : null;
-  const items = refresh
-    ? refresh.items
-    : resolveItemSource(shop, deps, options.enforceGate ?? true, options.maxRequests);
+  const items = withCzkPrices(
+    refresh
+      ? refresh.items
+      : resolveItemSource(shop, deps, options.enforceGate ?? true, options.maxRequests),
+    deps,
+  );
 
   const existing = await repository.getExistingProducts(shopId);
 
@@ -640,7 +656,7 @@ export async function runDryRun(
     throw new Error(`Shop "${shopId}" v Supabase neexistuje.`);
   }
 
-  const items = resolveItemSource(shop, deps, false);
+  const items = withCzkPrices(resolveItemSource(shop, deps, false), deps);
   const source = shop.sourceType === 'crawl' ? 'crawl' : `feed (${shop.feedFormat})`;
 
   const summary: DryRunSummary = {
