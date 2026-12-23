@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLikelyProductUrl, platformFeedPaths } from '../../src/lib/crawl/productUrl';
+import { isLikelyProductUrl, platformFeedPaths, repairProductUrl } from '../../src/lib/crawl/productUrl';
 
 describe('isLikelyProductUrl', () => {
   it('excludes common non-product paths regardless of platform', () => {
@@ -49,5 +49,13 @@ describe('platformFeedPaths', () => {
   it('returns an empty list for platforms without known feed conventions', () => {
     expect(platformFeedPaths('shoptet')).toEqual([]);
     expect(platformFeedPaths('unknown')).toEqual([]);
+  });
+});
+
+describe('repairProductUrl', () => {
+  it('doplní /produkt/ u 4JAWA a ostatní adresy nechá být', () => {
+    expect(repairProductUrl('https://www.4jawa.com/1000/instalacja')).toBe('https://www.4jawa.com/produkt/1000/instalacja');
+    expect(repairProductUrl('https://www.4jawa.com/produkt/1000/instalacja')).toBe('https://www.4jawa.com/produkt/1000/instalacja');
+    expect(repairProductUrl('https://www.motojelinek.cz/1000/x')).toBe('https://www.motojelinek.cz/1000/x');
   });
 });

@@ -167,22 +167,31 @@ export class SupabaseImportRepository implements ImportRepository {
   }
 
   async getExistingProducts(shopId: string): Promise<Map<string, ExistingProduct>> {
-    const { data, error } = await this.client
-      .from('shop_products')
-      .select('id, shop_item_id, price, url')
-      .eq('shop_id', shopId);
-
-    if (error) {
-      throw new Error(
-        `Nepodařilo se načíst existující nabídky pro shop "${shopId}": ${error.message}`,
-      );
-    }
-
+    // Po stránkách: Supabase vrací nejvýš 1000 řádků na dotaz. Bez stránkování se
+    // zbytek shopu bral každou noc jako „nový“ a zapisoval se do price_history.
     const map = new Map<string, ExistingProduct>();
-    for (const row of data ?? []) {
-      map.set(row.shop_item_id, { id: row.id, price: row.price, url: row.url });
+    const pageSize = 1_000;
+
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await this.client
+        .from('shop_products')
+        .select('id, shop_item_id, price, url')
+        .eq('shop_id', shopId)
+        .order('id')
+        .range(from, from + pageSize - 1);
+
+      if (error) {
+        throw new Error(
+          `Nepodařilo se načíst existující nabídky pro shop "${shopId}": ${error.message}`,
+        );
+      }
+      for (const row of data ?? []) {
+        map.set(row.shop_item_id, { id: row.id, price: row.price, url: row.url });
+      }
+      if (!data || data.length < pageSize) {
+        return map;
+      }
     }
-    return map;
   }
 
   async upsertProducts(
@@ -496,6 +505,11 @@ async function finishRefresh(
   return refresh.summary;
 }
 
+/** Shop má známé stránky, ale refresh nenačetl ani jeden produkt (výpadek, blokace, změna webu). */
+export function refreshReturnedNothing(summary: ImportSummary): boolean {
+  return !!summary.refresh && summary.refresh.knownUrls > 0 && summary.refresh.outcomes.item === 0;
+}
+
 export async function runImport(
   shopId: string,
   repository: ImportRepository,
@@ -629,7 +643,14 @@ export async function runImport(
       autoIgnoreItemIds.add(item.itemId);
     }
 
-    batch.push(item);
+    // Dvě položky se stejným shop_item_id v jedné dávce shodí celý upsert
+    // („cannot affect row a second time“) - platí ta pozdější.
+    const sameItem = batch.findIndex((other) => other.itemId === item.itemId);
+    if (sameItem >= 0) {
+      batch[sameItem] = item;
+    } else {
+      batch.push(item);
+    }
     if (refresh) {
       const previous = refresh.knownById.get(item.itemId);
       if (previous && isBrandLikeName(previous.name)) {
@@ -834,6 +855,12 @@ async function main() {
     });
     printSummary(summary);
     if (summary.errors > 0) {
+      process.exitCode = 1;
+    }
+    if (refreshReturnedNothing(summary)) {
+      console.error(
+        `Shop "${shopId}": z ${summary.refresh?.knownUrls} známých stránek se nenačetl ani jeden produkt - ceny se neaktualizovaly.`,
+      );
       process.exitCode = 1;
     }
   } catch (err) {

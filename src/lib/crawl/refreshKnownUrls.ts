@@ -4,6 +4,7 @@ import { fetchRobots, isAllowed } from './robots';
 import { extractProductEvidence } from './productEvidence';
 import { RequestBudget } from './requestBudget';
 import { microdataToCrawledProduct, toFeedItem } from './crawlShop';
+import { repairProductUrl } from './productUrl';
 
 export type KnownUrl = { shopItemId: string; url: string };
 
@@ -49,7 +50,8 @@ export async function* refreshKnownUrls(
     return;
   }
 
-  for (const { shopItemId, url } of known) {
+  for (const { shopItemId, url: storedUrl } of known) {
+    const url = repairProductUrl(storedUrl);
     if (budget.exhausted) {
       console.warn(`Refresh: vyčerpán strop ${maxRequests} requestů, zbylé URL se nezpracují.`);
       return;

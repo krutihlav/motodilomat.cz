@@ -7,7 +7,7 @@ import { extractProductEvidence } from './productEvidence';
 import type { MicrodataProduct } from './microdata';
 import { RequestBudget, type Budget } from './requestBudget';
 import { detectPlatform } from './platform';
-import { isForeignLanguageUrl, isLikelyProductUrl } from './productUrl';
+import { isForeignLanguageUrl, isLikelyProductUrl, repairProductUrl } from './productUrl';
 import { shuffle } from '../util/shuffle';
 
 /**
@@ -27,7 +27,7 @@ export function toFeedItem(product: CrawledProduct): FeedItem {
     productName: product.name,
     priceVat: product.priceVat,
     priceCurrency: product.priceCurrency,
-    url: product.url,
+    url: repairProductUrl(product.url), // itemId zůstává původní, ať se páruje na uložené řádky
     imgUrl: product.imageUrl,
     ean: product.ean,
     mpn: product.mpn,

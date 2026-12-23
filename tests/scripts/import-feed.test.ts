@@ -2,7 +2,9 @@ import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import {
   runDryRun,
+  refreshReturnedNothing,
   runImport,
+  SupabaseImportRepository,
   type ImportRepository,
   type KnownProduct,
 } from '../../scripts/import-feed';
@@ -483,5 +485,51 @@ describe('runImport - přechod z feedu na crawl a cizí měna', () => {
     );
     expect(upsertedItems).toHaveLength(1);
     expect((upsertedItems[0] as { priceVat: number }).priceVat).toBe(243);
+  });
+});
+
+describe('noční import - opravy 2026-12-23', () => {
+  it('getExistingProducts načte i shop s víc než 1000 řádky', async () => {
+    const rows = Array.from({ length: 2426 }, (_, i) => ({
+      id: `row-${i}`,
+      shop_item_id: `item-${i}`,
+      price: i,
+      url: `https://x.test/${i}`,
+    }));
+    const query = {
+      select: () => query,
+      eq: () => query,
+      order: () => query,
+      range: async (from: number, to: number) => ({ data: rows.slice(from, Math.min(to + 1, from + 1000)), error: null }),
+    };
+    const repository = new SupabaseImportRepository({ from: () => query } as never);
+
+    const existing = await repository.getExistingProducts('birdgarage');
+
+    expect(existing.size).toBe(2426);
+    expect(existing.get('item-2425')?.price).toBe(2425);
+  });
+
+  it('dvě položky se stejným shop_item_id zapíše v dávce jen jednou (platí pozdější)', async () => {
+    const { repository, upsertedItems } = makeSpyRepository({ ...CRAWL_SHOP, crawlEnabled: true });
+    async function* crawl() {
+      for (const priceVat of [100, 120]) {
+        yield { itemId: 'https://x.test/a', productName: 'Kryt spojky Jawa 350', priceVat, url: 'https://x.test/a' };
+      }
+    }
+
+    const summary = await runImport(CRAWL_SHOP.id, repository, { crawlShop: crawl }, new Date(), { enforceGate: false });
+
+    expect(upsertedItems).toEqual([expect.objectContaining({ priceVat: 120 })]);
+    expect(summary.errors).toBe(0);
+  });
+
+  it('refreshReturnedNothing pozná shop, ze kterého se nenačetl žádný produkt', () => {
+    const summary = (item: number, knownUrls = 10) =>
+      ({ refresh: { knownUrls, outcomes: { item } } }) as never;
+    expect(refreshReturnedNothing(summary(0))).toBe(true);
+    expect(refreshReturnedNothing(summary(1))).toBe(false);
+    expect(refreshReturnedNothing(summary(0, 0))).toBe(false);
+    expect(refreshReturnedNothing({} as never)).toBe(false);
   });
 });

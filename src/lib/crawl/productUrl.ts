@@ -87,3 +87,12 @@ export function isForeignLanguageUrl(url: string): boolean {
     return false;
   }
 }
+
+/**
+ * 4JAWA uvádí ve strukturovaných datech adresu bez /produkt/
+ * (4jawa.com/1000/slug), která vrací 404. Skutečná stránka je
+ * 4jawa.com/produkt/1000/slug. Ostatní adresy vrací beze změny.
+ */
+export function repairProductUrl(url: string): string {
+  return url.replace(/^(https?:\/\/(?:www\.)?4jawa\.com)\/(\d+\/)/i, '$1/produkt/$2');
+}
